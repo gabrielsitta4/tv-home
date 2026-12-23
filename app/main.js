@@ -87,6 +87,7 @@ var SELF_ID = 'com.tvhome.app';
 var LEAVE_FALLBACK_MS = 8000;
 var DRIFT_VW = 1.5;
 var WEATHER_RETRY_MS = 60000;
+var SERVICE_RETRY_MS = 3000;
 var WIDE_ICON_RATIO = 1.3;
 var SLEEP_VALUES = ['off', '30', '60', '90', '120'];
 var SOUND_OUTPUTS = ['tv_speaker', 'external_arc', 'tv_external_speaker'];
@@ -660,15 +661,17 @@ function weatherIcon(code, isDay) {
 function loadWeather() {
 	clearTimeout(weatherRetry);
 	call('weatherPlace').then(function (r) {
-		var place = r.place;
-		if (!place) return;
-		var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + place.lat + '&longitude=' + place.lon +
-			'&current=temperature_2m,weather_code,is_day&timezone=auto';
-		return fetch(url).then(function (res) { return res.json(); }).then(function (d) {
-			var c = d.current;
-			$('weather').innerHTML = weatherIcon(c.weather_code, c.is_day) + '<span></span>';
-			$('weather').lastChild.textContent = place.city + ' ' + Math.round(c.temperature_2m) + '°';
-		});
+		if (r.place) showWeather(r.place);
+	}, function () { weatherRetry = setTimeout(loadWeather, SERVICE_RETRY_MS); });
+}
+
+function showWeather(place) {
+	var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + place.lat + '&longitude=' + place.lon +
+		'&current=temperature_2m,weather_code,is_day&timezone=auto';
+	fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+		var c = d.current;
+		$('weather').innerHTML = weatherIcon(c.weather_code, c.is_day) + '<span></span>';
+		$('weather').lastChild.textContent = place.city + ' ' + Math.round(c.temperature_2m) + '°';
 	}).catch(function () { weatherRetry = setTimeout(loadWeather, WEATHER_RETRY_MS); });
 }
 
