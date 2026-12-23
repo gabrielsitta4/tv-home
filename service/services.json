@@ -1,0 +1,9 @@
+{
+    "id": "com.tvhome.app.service",
+    "description": "App list, launcher and LG home takeover for the TV home screen",
+    "services": [
+        {
+            "name": "com.tvhome.app.service"
+        }
+    ]
+}

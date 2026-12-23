@@ -1,0 +1,108 @@
+# tv-home
+
+[![webOS](https://img.shields.io/badge/LG%20webOS-rooted-a50034?style=for-the-badge)](https://www.webosbrew.org/)
+[![Version](https://img.shields.io/github/v/release/gabrielsitta4/tv-home?label=version&color=54a3d8&style=for-the-badge)](https://github.com/gabrielsitta4/tv-home/releases)
+[![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
+
+A home screen for rooted LG webOS TVs. It replaces LG's home, without ads or recommendations: a clock, your apps and the weather.
+
+![Home](screenshots/home.png)
+
+Needs a rooted TV with [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel). Used daily on webOS 24 (release 10.3.2) and webOS 9.2 TVs. Other versions are untested.
+
+## Screenshots
+
+| All apps | App options |
+| --- | --- |
+| ![All apps](screenshots/all-apps.png) | ![App options](screenshots/app-options.png) |
+
+| Quick settings | Move an app |
+| --- | --- |
+| ![Quick settings](screenshots/quick-settings.png) | ![Move an app](screenshots/move.png) |
+
+| Open apps | Idle |
+| --- | --- |
+| ![Open apps](screenshots/open-apps.png) | ![Idle](screenshots/idle.png) |
+
+## Remote
+
+- OK opens the app. Keys 1 to 9 open the app in that position.
+- Down shows every app that is not on the home, most used first.
+- The red key opens the options of an app: show or hide it on the home, move it, set its picture mode or uninstall it.
+- Up goes to the settings button, with the sleep timer, sound output and picture mode for apps.
+- Back lists the open apps so you can close them.
+- After 1 minute idle only the clock and the weather stay, and any key brings the apps back.
+
+The interface is in English or Portuguese, following the TV language.
+
+## Install
+
+Set up SSH with your own key first: the install script turns off the Homebrew telnet server and removes the dev-mode token apps.
+
+Download the `.ipk` from [Releases](https://github.com/gabrielsitta4/tv-home/releases), or build it (below), then:
+
+```
+scp com.tvhome.app_*_all.ipk root@TV_IP:/tmp/com.tvhome.app.ipk
+ssh root@TV_IP sh -s < scripts/tv-install.sh
+```
+
+The script installs the package and runs `service/autostart.sh`, which bind-mounts a copy of the launcher over `/usr/palm/applications/com.webos.app.home`, so everything that opens LG's home opens this one. LG's files stay on disk. If the TV does not take the overlay, `com.tvhome.app` becomes the Home button app instead. The script is linked in `/var/lib/webosbrew/init.d/` to run on boot.
+
+To install on several TVs, list their addresses in `~/.config/tv-home/tvs`, separated by spaces, and run `scripts/tv-deploy.sh`. It skips a TV that is showing an app; `--force` installs anyway.
+
+## Settings files
+
+All optional, in `/media/developer/` on the TV.
+
+`tvhome-weather.json`: the place for the weather, read from [Open-Meteo](https://open-meteo.com/). Without it no weather is shown.
+
+```
+{"city":"Lisbon","lat":38.72,"lon":-9.14}
+```
+
+`tvhome-inputs.json`: title and icon of an input card, and a URL to call when it opens. The key is the input app id and `icon` is a PNG on the TV.
+
+```
+{"com.webos.app.hdmi1":{"title":"Box","icon":"/media/developer/tvhome-icons/box.png","openUrl":"http://BOX_IP:8765/open"}}
+```
+
+`tvhome-ha.json`: a webhook, for example in Home Assistant, that receives the app list, free memory, storage wear and remote battery.
+
+```
+{"webhook":"http://HA_IP:8123/api/webhook/YOUR_ID"}
+```
+
+The app order is saved in `tvhome-prefs.json`.
+
+## What it changes on the TV
+
+- `service/lean.sh` stops LG services for voice, telemetry, ads and ThinQ, and turns off the ad and promotion settings. If you use any of them, edit the list before installing. `lean.sh restore` turns them back on.
+- App preloading is turned off, except for this home.
+- When the TV wakes up it goes to the home. An input the TV opens by itself is sent back, except HDMI 3 when it has a signal, which is where the author keeps a PC (`PC_INPUT_APP` in `service/service.js`).
+
+## If something goes wrong
+
+- If the home fails to load on 2 boots in a row, the next boot brings LG's home back and turns this one off. Reinstalling clears it.
+- A USB stick with an empty file named `TVHOME_REVERT` in its root does the same on the next boot.
+- To uninstall: `ssh root@TV_IP sh -s < scripts/tv-uninstall.sh`
+
+`scripts/tv-audit.sh` reports the state of the TV and `scripts/tv-backup.sh` saves its settings:
+
+```
+ssh root@TV_IP sh -s < scripts/tv-audit.sh
+ssh root@TV_IP sh -s < scripts/tv-backup.sh > backup.tar.gz
+```
+
+## Build
+
+Needs the webOS CLI (`npm i -g @webos-tools/cli`).
+
+```
+scripts/build.sh
+```
+
+## Credits
+
+The overlay method comes from [glasshouse](https://github.com/rorygallagher2024/glasshouse). The service layout is adapted from [webos-custom-home](https://github.com/zzeppieri/webos-custom-home) (MIT, see `LICENSE-webos-custom-home`). The font is [Inter](https://rsms.me/inter/) (OFL, see `app/fonts/Inter-LICENSE.txt`).
+
+App names and logos in the screenshots belong to their owners. This project is not affiliated with LG.

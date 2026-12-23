@@ -1,0 +1,4 @@
+{
+    "name": "com.tvhome.app.service",
+    "main": "service.js"
+}
