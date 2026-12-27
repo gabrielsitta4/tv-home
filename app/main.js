@@ -1,8 +1,7 @@
 var SVC = 'luna://com.tvhome.app.service/';
 var DEFAULT_SHOWN = ['youtube.leanback.v4', 'com.disney.disneyplus-prod', 'com.crunchyroll.webapp', 'com.webos.app.hdmi1'];
 var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, ONE: 49, NINE: 57, RED: 403 };
-var SETTINGS_APP = 'com.palm.app.settings';
-var NETWORK_APP = 'com.webos.app.firstuse-overlay';
+var SETTINGS_APP = 'com.tvhome.settings';
 
 var STRINGS = {
 	en: {
@@ -14,10 +13,7 @@ var STRINGS = {
 		cancel: 'Cancel', confirmRemove: 'Uninstall', close: 'Close',
 		ethernet: 'Ethernet', offline: 'No connection', settings: 'Settings',
 		morning: 'Good morning', afternoon: 'Good afternoon', evening: 'Good evening',
-		openApps: 'Open apps', closeApp: 'Close {app}', closeAll: 'Close all',
-		sleepTimer: 'Sleep timer', off: 'Off', soundOutput: 'Sound output', pictureModeApps: 'Picture mode for apps',
-		allSettings: 'All settings', lgMenu: 'LG menu',
-		out_tv_speaker: 'TV speakers', out_external_arc: 'HDMI ARC', out_tv_external_speaker: 'TV and external', out_external_optical: 'Optical', out_bt_soundbar: 'Bluetooth'
+		openApps: 'Open apps', closeApp: 'Close {app}', closeAll: 'Close all'
 	},
 	pt: {
 		open: 'Abrir', showOnHome: 'Mostrar na home', hideFromHome: 'Esconder da home', move: 'Mover', remove: 'Desinstalar',
@@ -28,10 +24,7 @@ var STRINGS = {
 		cancel: 'Cancelar', confirmRemove: 'Desinstalar', close: 'Fechar',
 		ethernet: 'Ethernet', offline: 'Sem conexão', settings: 'Configurações',
 		morning: 'Bom dia', afternoon: 'Boa tarde', evening: 'Boa noite',
-		openApps: 'Apps abertos', closeApp: 'Fechar {app}', closeAll: 'Fechar todos',
-		sleepTimer: 'Timer de desligar', off: 'Desligado', soundOutput: 'Saída de som', pictureModeApps: 'Modo de imagem dos apps',
-		allSettings: 'Todas as configurações', lgMenu: 'Menu da LG',
-		out_tv_speaker: 'Alto-falantes da TV', out_external_arc: 'HDMI ARC', out_tv_external_speaker: 'TV e saída externa', out_external_optical: 'Óptica', out_bt_soundbar: 'Bluetooth'
+		openApps: 'Apps abertos', closeApp: 'Fechar {app}', closeAll: 'Fechar todos'
 	}
 };
 var LANG = (navigator.language || 'en').toLowerCase().indexOf('pt') === 0 ? 'pt' : 'en';
@@ -44,8 +37,6 @@ var SVG = {
 	offline: ICON + '<path d="M3 3l18 18"/><path d="M3 9.5a13 13 0 0 1 5-3"/><path d="M12 5.3a13 13 0 0 1 9 4.2"/><path d="M9.4 16.4a4 4 0 0 1 5.2 0"/><circle cx="12" cy="19.6" r=".9" fill="currentColor" stroke="none"/></svg>',
 	ethernet: ICON + '<path d="M5 9h14v8H5zM8 17v3M12 17v3M16 17v3M9 9V5h6v4"/></svg>',
 	bluetooth: ICON + '<path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>',
-	chevron: ICON + '<path d="M9 6l6 6-6 6"/></svg>',
-	back: ICON + '<path d="M15 6l-6 6 6 6"/></svg>',
 	check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 	sun: ICON + '<circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>',
 	moon: ICON + '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
@@ -56,6 +47,7 @@ var SVG = {
 
 var apps = [];
 var byId = {};
+var removing = {};
 var prefs = { order: DEFAULT_SHOWN.slice(), shown: DEFAULT_SHOWN.slice(), uses: {} };
 var prefsLoaded = false;
 var view = 'home';
@@ -83,14 +75,11 @@ var ambient = false;
 var ambientTimer = 0;
 var ROW_LEFT_VW = 6;
 var ROW_RIGHT_VW = 6;
-var SELF_ID = 'com.tvhome.app';
 var LEAVE_FALLBACK_MS = 8000;
 var DRIFT_VW = 1.5;
 var WEATHER_RETRY_MS = 60000;
 var SERVICE_RETRY_MS = 3000;
 var WIDE_ICON_RATIO = 1.3;
-var SLEEP_VALUES = ['off', '30', '60', '90', '120'];
-var SOUND_OUTPUTS = ['tv_speaker', 'external_arc', 'tv_external_speaker'];
 var pointerMoved = false;
 var rowKeys = {};
 var statusKey = '';
@@ -216,11 +205,11 @@ function renderRow(el, list, focus, active, name, fixedWidth) {
 }
 
 function statusItems() {
-	var items = [{ id: 'settings', icon: SVG.gear, label: t('settings'), run: openQuick }];
+	var items = [{ id: 'settings', icon: SVG.gear, label: t('settings'), run: function () { openSettings(); } }];
 	if (!net.online) items.push({ id: 'net', icon: SVG.offline, label: t('offline'), alert: true, run: function () { openSettings('network'); } });
 	else if (net.wired) items.push({ id: 'net', icon: SVG.ethernet, label: t('ethernet'), run: function () { openSettings('network'); } });
 	else items.push({ id: 'net', icon: SVG.wifi, label: net.ssid || 'Wi-Fi', run: function () { openSettings('network'); } });
-	if (btNames.length) items.push({ id: 'bt', icon: SVG.bluetooth, label: btNames.join(', '), run: function () { openSettings('Bluetooth'); } });
+	if (btNames.length) items.push({ id: 'bt', icon: SVG.bluetooth, label: btNames.join(', '), run: function () { openSettings('sound'); } });
 	return items;
 }
 
@@ -242,9 +231,8 @@ function renderStatus() {
 			box.appendChild(d);
 		});
 	}
-	var menuOpen = !!(view === 'overlay' && overlay && overlay.menu);
 	for (var i = 0; i < box.children.length; i++) {
-		box.children[i].classList.toggle('focus', (zone === 'status' && i === statusFocus && view === 'home') || (menuOpen && i === 0));
+		box.children[i].classList.toggle('focus', zone === 'status' && i === statusFocus && view === 'home');
 	}
 }
 
@@ -283,30 +271,6 @@ function el(tag, cls, text) {
 	return e;
 }
 
-function renderMenu(box) {
-	box.innerHTML = '';
-	if (overlay.title) {
-		var head = el('div', 'mtitle');
-		head.innerHTML = SVG.back;
-		head.appendChild(el('span', '', overlay.title));
-		box.appendChild(head);
-	}
-	overlay.items.forEach(function (item, i) {
-		if (item.sep) box.appendChild(el('div', 'msep'));
-		var row = el('div', 'mrow' + (i === overlay.focus ? ' focus' : ''));
-		if (item.check !== undefined) {
-			if (item.check) row.insertAdjacentHTML('beforeend', SVG.check); else row.appendChild(el('span', 'nochk'));
-		}
-		var name = el('span', 'name', item.label);
-		if (item.sub) name.appendChild(el('small', '', item.sub));
-		row.appendChild(name);
-		if (item.value) row.appendChild(el('span', 'val', item.value));
-		if (item.chevron) row.insertAdjacentHTML('beforeend', SVG.chevron);
-		row.onclick = function () { overlay.focus = i; item.run(); };
-		box.appendChild(row);
-	});
-}
-
 function renderDialog(box) {
 	box.innerHTML = '';
 	if (overlay.app && !overlay.noIcon) box.appendChild(tileEl(overlay.app));
@@ -330,18 +294,8 @@ function renderDialog(box) {
 
 function renderOverlay() {
 	var box = $('overlay');
-	if (view !== 'overlay') { box.hidden = true; box.dataset.key = ''; return; }
-	var dialog = $('dialog');
-	var key = (overlay.menu ? 'm' : 'd') + overlay.id;
-	var fresh = box.dataset.key !== key;
-	box.className = 'overlay' + (overlay.menu ? ' menu' : '');
-	if (overlay.menu) renderMenu(dialog); else renderDialog(dialog);
-	if (fresh && box.dataset.key && overlay.menu) {
-		dialog.classList.remove('slide-in', 'slide-back');
-		void dialog.offsetWidth;
-		dialog.classList.add(overlay.title ? 'slide-in' : 'slide-back');
-	}
-	box.dataset.key = key;
+	if (view !== 'overlay') { box.hidden = true; return; }
+	renderDialog($('dialog'));
 	box.hidden = false;
 }
 
@@ -350,9 +304,7 @@ function render() {
 	renderOverlay();
 }
 
-var overlaySeq = 0;
 function showOverlay(o) {
-	o.id = o.id || ++overlaySeq;
 	overlay = o;
 	view = 'overlay';
 	render();
@@ -374,11 +326,8 @@ function launch(app) {
 	});
 }
 
-function openSettings(target) {
-	var req = { id: SETTINGS_APP };
-	if (target === 'network') req = { id: NETWORK_APP, params: { target: 'network' } };
-	else if (target) req.params = { target: target };
-	call('launch', req).catch(function () {});
+function openSettings(page) {
+	call('launch', { id: SETTINGS_APP, params: page ? { page: page } : {} }).catch(function () {});
 }
 
 function closeOverlay() {
@@ -403,41 +352,8 @@ function openRunning() {
 			} });
 		}
 		var same = overlay && overlay.kind === 'running';
-		showOverlay({ id: same ? overlay.id : 0, kind: 'running', title: t('openApps'), noIcon: true, items: items, focus: same ? Math.min(overlay.focus, items.length - 1) : 0 });
+		showOverlay({ kind: 'running', title: t('openApps'), noIcon: true, items: items, focus: same ? Math.min(overlay.focus, items.length - 1) : 0 });
 	}, function () {});
-}
-
-function sleepLabel(v) { return v === 'off' ? t('off') : v + ' min'; }
-
-function soundLabel(v) { return STRINGS[LANG]['out_' + v] || STRINGS.en['out_' + v] || v; }
-
-function openQuick(focus) {
-	Promise.all([call('quick'), call('getPictureMode', { id: SELF_ID }).catch(function () { return {}; })]).then(function (res) {
-		var q = res[0];
-		var mode = PICTURE_MODES.indexOf(res[1].mode) !== -1 ? t(res[1].mode) : '';
-		var outputs = SOUND_OUTPUTS.slice();
-		if (q.soundOutput && outputs.indexOf(q.soundOutput) === -1) outputs.push(q.soundOutput);
-		showOverlay({ id: 'quick', kind: 'quick', menu: true, focus: focus || 0, items: [
-			{ label: t('sleepTimer'), value: sleepLabel(q.sleepTimer), chevron: true, run: function () {
-				openChoice(t('sleepTimer'), SLEEP_VALUES, q.sleepTimer, sleepLabel, function (v) { return call('setSleepTimer', { value: v }); }, 0);
-			} },
-			{ label: t('soundOutput'), value: soundLabel(q.soundOutput), chevron: true, run: function () {
-				openChoice(t('soundOutput'), outputs, q.soundOutput, soundLabel, function (v) { return call('setSoundOutput', { output: v }); }, 1);
-			} },
-			{ label: t('pictureModeApps'), value: mode, chevron: true, run: function () {
-				openChoice(t('pictureModeApps'), PICTURE_MODES, res[1].mode, t, function (v) { return call('setPictureMode', { id: SELF_ID, mode: v }); }, 2);
-			} },
-			{ sep: true, label: t('allSettings'), sub: t('lgMenu'), chevron: true, run: function () { closeOverlay(); openSettings(''); } }
-		] });
-	}, function () {});
-}
-
-function openChoice(title, values, current, label, apply, backTo) {
-	var back = function () { openQuick(backTo); };
-	showOverlay({ id: 'choice-' + backTo, kind: 'choice', menu: true, back: back, title: title,
-		focus: Math.max(0, values.indexOf(current)),
-		items: values.map(function (v) { return { label: label(v), check: v === current, run: function () { apply(v).then(back, back); } }; })
-	});
 }
 
 function openActions(app) {
@@ -481,12 +397,23 @@ function openRemove(app) {
 	});
 }
 
+function setApps(list) {
+	apps = list.filter(function (a) { return !removing[a.id]; });
+	byId = {};
+	apps.forEach(function (a) { byId[a.id] = a; });
+}
+
 function removeApp(app) {
+	removing[app.id] = true;
+	setApps(apps);
+	closeOverlay();
 	call('remove', { id: app.id }).then(function () {
+		delete removing[app.id];
 		setShown(app.id, false);
-		closeOverlay();
 		refreshApps();
 	}, function () {
+		delete removing[app.id];
+		refreshApps();
 		showOverlay({ app: app, title: t('removeFailed', app.title), focus: 0, items: [{ label: t('close'), run: closeOverlay }] });
 	});
 }
@@ -525,7 +452,7 @@ function onNav(code) {
 		var next = overlay.side ? K.RIGHT : K.DOWN;
 		if (code === prev) overlay.focus = Math.max(0, overlay.focus - 1);
 		else if (code === next) overlay.focus = Math.min(n - 1, overlay.focus + 1);
-		else if (isBack) { if (overlay.back) overlay.back(); else closeOverlay(); return true; }
+		else if (isBack) { closeOverlay(); return true; }
 		else return code === K.LEFT || code === K.RIGHT || code === K.UP || code === K.DOWN;
 		render();
 		return true;
@@ -605,7 +532,17 @@ document.addEventListener('keyup', function (e) {
 
 document.addEventListener('mousemove', function (e) { if (e.movementX || e.movementY) pointerMoved = true; });
 
-document.addEventListener('visibilitychange', function () { if (!document.hidden) returnHome(); });
+document.addEventListener('visibilitychange', function () {
+	if (document.hidden) return;
+	returnHome();
+	loadNetwork();
+	loadBluetooth();
+	loadInputs();
+});
+
+function everyVisible(run, ms) {
+	setInterval(function () { if (!document.hidden) run(); }, ms);
+}
 
 document.addEventListener('keydown', function (e) {
 	resetAmbientTimer();
@@ -727,9 +664,7 @@ var refreshRetryTimer = 0;
 function refreshApps() {
 	clearTimeout(refreshRetryTimer);
 	loadPrefs().then(function () { return call('apps'); }).then(function (r) {
-		apps = r.apps || [];
-		byId = {};
-		apps.forEach(function (a) { byId[a.id] = a; });
+		setApps(r.apps || []);
 		if (!focusRestored) { focusApp(prefs.last); focusRestored = true; }
 		render();
 		Promise.all(apps.map(sampleIconColor)).then(render);
@@ -765,11 +700,11 @@ setInterval(tick, 10000);
 loadWeather();
 setInterval(loadWeather, 30 * 60 * 1000);
 loadNetwork();
-setInterval(loadNetwork, 30000);
+everyVisible(loadNetwork, 30000);
 loadBluetooth();
-setInterval(loadBluetooth, BLUETOOTH_POLL_MS);
+everyVisible(loadBluetooth, BLUETOOTH_POLL_MS);
 refreshApps();
 loadInputs();
-setInterval(loadInputs, INPUTS_POLL_MS);
+everyVisible(loadInputs, INPUTS_POLL_MS);
 resetAmbientTimer();
 render();

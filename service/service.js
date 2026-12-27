@@ -1,10 +1,12 @@
 const Service = require('webos-service');
 const fs = require('fs');
+const path = require('path');
 const { execFile, spawn } = require('child_process');
 const http = require('http');
 
 const APP_ID = 'com.tvhome.app';
 const LG_HOME_ID = 'com.webos.app.home';
+const MENU_APP_ID = 'com.tvhome.settings';
 function takeoverActive() {
 	try { return fs.readFileSync('/proc/mounts', 'utf8').indexOf(' /usr/palm/applications/' + LG_HOME_ID + ' ') !== -1; } catch (e) { return false; }
 }
@@ -48,6 +50,35 @@ const DISABLED_FILE = '/media/developer/tvhome-disabled';
 const LOG = '/tmp/tvhome-svc.log';
 const AUTOSTART_LOG = '/tmp/tvhome-autostart.log';
 const CHILD_MARK = 'TVHOME_SERVICE_CHILD';
+const MENU_DIR = '/media/developer/apps/usr/palm/applications/' + MENU_APP_ID;
+const MENU_PRELOAD_MS = 15000;
+const MENU_CALL_TIMEOUT_MS = 5000;
+const MENU_CONNECT_TIMEOUT_MS = 60000;
+const MENU_CALLS = {
+	'com.webos.settingsservice': ['getSystemSettings', 'getSystemSettingDesc', 'setSystemSettings'],
+	'com.webos.applicationManager': ['getForegroundAppInfo'],
+	'com.webos.service.apiadapter': ['audio/getSoundOutput', 'audio/changeSoundOutput'],
+	'com.webos.service.btaudiosrc': ['getPairedDevices', 'connect', 'disconnect'],
+	'com.webos.service.connectionmanager': ['getStatus', 'setipv4', 'setdns'],
+	'com.webos.service.tv.systemproperty': ['getSystemInfo'],
+	'com.webos.service.tvpower': ['power/turnOffScreen', 'power/reboot', 'power2/reboot'],
+	'com.webos.service.tvReservationAgent': ['timer/sleep/getRemainTime', 'timer/sleep/add'],
+	'com.webos.service.videooutput': ['getStatus'],
+	'com.webos.service.wifi': ['getstatus', 'findnetworks', 'setstate', 'connect', 'deleteprofile']
+};
+const KEYBINDS_FILE = '/home/root/.config/lginputhook/keybinds.json';
+const SETTINGS_KEY = '139';
+const APP_KEYS = {
+	1037: 'netflix',
+	1038: 'amazon',
+	1039: 'ivi',
+	1042: 'com.disney.disneyplus-prod',
+	1043: 'com.webos.app.lgchannels',
+	1045: 'globoplaywebos'
+};
+const REMOVE_WAIT_MS = 15000;
+const REMOVE_CHECK_MS = 500;
+const REFUSES_DIRECT_CALLS = ['com.webos.service.apiadapter', 'com.webos.service.tvpower'];
 
 function log(msg) {
 	try { fs.appendFileSync(LOG, '[' + new Date().toISOString() + '] ' + msg + '\n'); } catch (e) {}
@@ -97,6 +128,16 @@ function luna(uri, params) {
 			try { data = JSON.parse(stdout); } catch (e) { return reject(new Error('bad response from ' + uri)); }
 			if (data.returnValue === false) return reject(new Error(data.errorText || uri + ' failed'));
 			resolve(data);
+		});
+	});
+}
+
+function direct(uri, params, timeout) {
+	return new Promise((resolve, reject) => {
+		const timer = setTimeout(() => reject(new Error(uri + ': no answer')), timeout);
+		service.call(uri, params, (res) => {
+			clearTimeout(timer);
+			resolve(res.payload);
 		});
 	});
 }
@@ -161,7 +202,7 @@ service.register('apps', (msg) => {
 	luna('luna://com.webos.applicationManager/listLaunchPoints', {}).then((res) => {
 		const blocked = blockedApps();
 		const overrides = inputOverrides();
-		return { apps: (res.launchPoints || []).filter((lp) => lp.id !== APP_ID && lp.id !== LG_HOME_ID && blocked.indexOf(lp.id) === -1).map((lp) => {
+		return { apps: (res.launchPoints || []).filter((lp) => lp.id !== APP_ID && lp.id !== LG_HOME_ID && lp.id !== MENU_APP_ID && blocked.indexOf(lp.id) === -1).map((lp) => {
 			const override = overrides[lp.id] || {};
 			return {
 				id: lp.id,
@@ -179,8 +220,10 @@ service.register('apps', (msg) => {
 service.register('inputs', (msg) => reply(msg,
 	luna('luna://com.webos.service.eim/getAllInputStatus', {}).then((res) => {
 		const signal = {};
-		(res.devices || []).forEach((d) => { if (d.appId) signal[d.appId] = !!d.hdmiSignalExist; });
-		return { signal: signal };
+		const overrides = inputOverrides();
+		const devices = (res.devices || []).filter((d) => d.appId);
+		devices.forEach((d) => { signal[d.appId] = !!d.hdmiSignalExist; });
+		return { signal: signal, inputs: devices.filter((d) => isInput(d.appId)).map((d) => ({ id: d.appId, port: d.port, title: (overrides[d.appId] || {}).title || d.label })) };
 	})
 ));
 
@@ -243,7 +286,7 @@ service.register('setPictureMode', (msg) => reply(msg,
 service.register('running', (msg) => reply(msg,
 	Promise.all([luna('luna://com.webos.applicationManager/running', {}), luna('luna://com.webos.applicationManager/listLaunchPoints', {})]).then(([run, lps]) => {
 		const listed = (lps.launchPoints || []).map((lp) => lp.id);
-		return { ids: (run.running || []).map((a) => a.id).filter((id) => id !== APP_ID && id !== LG_HOME_ID && !isInputApp(id) && listed.indexOf(id) !== -1) };
+		return { ids: (run.running || []).map((a) => a.id).filter((id) => id !== APP_ID && id !== LG_HOME_ID && id !== MENU_APP_ID && !isInputApp(id) && listed.indexOf(id) !== -1) };
 	})
 ));
 
@@ -251,28 +294,84 @@ service.register('close', (msg) => reply(msg,
 	luna('luna://com.webos.applicationManager/closeByAppId', { id: msg.payload.id })
 ));
 
-service.register('quick', (msg) => reply(msg,
-	Promise.all([
-		luna('luna://com.webos.settingsservice/getSystemSettings', { category: 'time', keys: ['sleepTimer'] }).catch(() => ({ settings: {} })),
-		luna('luna://com.webos.service.apiadapter/audio/getSoundOutput', {}).catch(() => ({}))
-	]).then(([time, sound]) => ({ sleepTimer: time.settings.sleepTimer || 'off', soundOutput: sound.soundOutput || '' }))
-));
+const fromMenu = (msg) => msg.sender === MENU_APP_ID;
 
-service.register('setSleepTimer', (msg) => reply(msg,
-	luna('luna://com.webos.settingsservice/setSystemSettings', { category: 'time', settings: { sleepTimer: String(msg.payload.value) } })
-));
+service.register('menuCall', (msg) => {
+	const uri = String(msg.payload.uri);
+	const params = msg.payload.params || {};
+	const target = uri.split('/')[0];
+	const method = uri.slice(target.length + 1);
+	if (!fromMenu(msg) || (MENU_CALLS[target] || []).indexOf(method) === -1) {
+		log('menuCall refused: ' + msg.sender + ' ' + uri);
+		return msg.respond({ returnValue: false, errorText: 'not allowed' });
+	}
+	const full = 'luna://' + uri;
+	reply(msg, REFUSES_DIRECT_CALLS.indexOf(target) !== -1 ? luna(full, params) : direct(full, params, method === 'connect' ? MENU_CONNECT_TIMEOUT_MS : MENU_CALL_TIMEOUT_MS));
+});
 
-service.register('setSoundOutput', (msg) => reply(msg,
-	luna('luna://com.webos.service.apiadapter/audio/changeSoundOutput', { output: msg.payload.output })
-));
+let bluetoothSearch = null;
+function stopBluetoothSearch() {
+	if (bluetoothSearch) bluetoothSearch.cancel();
+	bluetoothSearch = null;
+}
+
+service.register('menuBluetoothSearch', (msg) => {
+	if (!fromMenu(msg)) return msg.respond({ returnValue: false, errorText: 'not allowed' });
+	stopBluetoothSearch();
+	bluetoothSearch = service.subscribe('luna://com.webos.service.btaudiosrc/startDiscovery', { subscribe: true });
+	bluetoothSearch.on('response', (res) => msg.respond(res.payload));
+}, stopBluetoothSearch);
+
+function readKeybinds() {
+	try { return JSON.parse(fs.readFileSync(KEYBINDS_FILE, 'utf8')); } catch (e) {
+		if (e.code === 'ENOENT') return {};
+		throw e;
+	}
+}
+
+function syncRemoteKeys() {
+	if (!fs.existsSync(path.dirname(KEYBINDS_FILE))) return;
+	luna('luna://com.webos.applicationManager/listLaunchPoints', {}).then((res) => {
+		const installed = (res.launchPoints || []).map((lp) => lp.id);
+		if (!installed.length) return;
+		const binds = readKeybinds();
+		const before = JSON.stringify(binds);
+		if (!binds[SETTINGS_KEY] && fs.existsSync(MENU_DIR)) binds[SETTINGS_KEY] = { action: 'launch', id: MENU_APP_ID };
+		Object.keys(APP_KEYS).forEach((key) => {
+			const works = installed.indexOf(APP_KEYS[key]) !== -1;
+			if (!works && !binds[key]) binds[key] = { action: 'ignore' };
+			else if (works && binds[key] && binds[key].action === 'ignore') delete binds[key];
+		});
+		const after = JSON.stringify(binds);
+		if (after === before) return;
+		fs.writeFileSync(KEYBINDS_FILE, after);
+		log('remote keys: ' + after);
+	}).catch((e) => log('remote keys: ' + e.message));
+}
+
+function preloadMenu() {
+	if (!fs.existsSync(MENU_DIR)) return;
+	luna('luna://com.webos.applicationManager/launch', { id: MENU_APP_ID, preload: 'full', params: { preload: true } })
+		.then(() => log('menu preloaded'), (e) => log('menu preload: ' + e.message));
+}
 
 service.register('lastApp', (msg) => msg.respond({ returnValue: true, id: lastForeground }));
+
+function untilRemoved(id, deadline) {
+	return luna('luna://com.webos.applicationManager/listLaunchPoints', {}).then((res) => {
+		if (!(res.launchPoints || []).some((lp) => lp.id === id)) return;
+		if (Date.now() > deadline) throw new Error(id + ' is still installed');
+		return new Promise((resolve) => setTimeout(resolve, REMOVE_CHECK_MS)).then(() => untilRemoved(id, deadline));
+	});
+}
 
 service.register('remove', (msg) => {
 	const id = msg.payload.id;
 	reply(msg,
 		luna('luna://com.webos.appInstallService/remove', { id: id, subscribe: false })
 			.catch(() => luna('luna://com.webos.appInstallService/dev/remove', { id: id, subscribe: false }))
+			.then(() => untilRemoved(id, Date.now() + REMOVE_WAIT_MS))
+			.then(syncRemoteKeys)
 	);
 });
 
@@ -325,6 +424,7 @@ function sweepBackground(reason, everything) {
 		if (fg.appId !== homeId()) return;
 		const overlay = takeoverActive();
 		(run.running || []).forEach((app) => {
+			if (app.id === MENU_APP_ID) return;
 			const duplicateHome = app.id === APP_ID && overlay;
 			if (!duplicateHome && (app.id === APP_ID || app.id === LG_HOME_ID || isInputApp(app.id))) return;
 			if (!duplicateHome && !everything && KEEP_IN_BACKGROUND.indexOf(app.id) !== -1) return;
@@ -571,9 +671,10 @@ function watchPower() {
 			let info;
 			try { info = JSON.parse(line); } catch (e) { continue; }
 			if (info.processing || !info.state) continue;
-			if (info.state === 'Active' && prev && prev !== 'Active') onWake('power ' + prev);
-			if (info.state !== 'Active' && prev === 'Active') markLastInput('power ' + info.state);
-			prev = info.state;
+			const state = info.state === 'Screen Off' ? 'Active' : info.state;
+			if (state === 'Active' && prev && prev !== 'Active') onWake('power ' + prev);
+			if (state !== 'Active' && prev === 'Active') markLastInput('power ' + state);
+			prev = state;
 		}
 	});
 	proc.on('exit', () => {
@@ -685,8 +786,10 @@ if (!fs.existsSync(AUTOSTART_LOG)) {
 	watchHomeKey();
 	watchWifi();
 	schedulePushHome('start');
+	setTimeout(() => { preloadMenu(); syncRemoteKeys(); }, MENU_PRELOAD_MS);
 	setInterval(() => {
 		applyPreloads('timer');
+		syncRemoteKeys();
 		applyLean('timer');
 		sweepBackground('timer');
 	}, SWEEP_INTERVAL_MS);

@@ -1,31 +1,39 @@
 #!/bin/sh
 APP_ID=com.tvhome.app
-IPK=${1:-/tmp/com.tvhome.app.ipk}
+MENU_ID=com.tvhome.settings
 SVCDIR=/media/developer/apps/usr/palm/services/$APP_ID.service
 LOG=/tmp/tvhome-install.log
 
-[ -f "$IPK" ] || { echo "ipk not found: $IPK" >&2; exit 1; }
+for id in $MENU_ID $APP_ID; do
+	[ -f "/tmp/$id.ipk" ] || { echo "ipk not found: /tmp/$id.ipk" >&2; exit 1; }
+done
 
 FRONT=$(luna-send -n 1 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null | sed -n 's/.*"appId": *"\([^"]*\)".*/\1/p')
 
-timeout 120 luna-send -i luna://com.webos.appInstallService/dev/install \
-	"{\"id\":\"$APP_ID\",\"ipkUrl\":\"$IPK\",\"subscribe\":true}" </dev/null >"$LOG" 2>&1 &
-PID=$!
-ok=0
-i=0
-while [ $i -lt 60 ]; do
-	if grep -q '"state": *"installed"' "$LOG"; then ok=1; break; fi
-	if grep -q -E '"returnValue": *false|"state": *"install failed"' "$LOG"; then break; fi
-	sleep 2
-	i=$((i + 1))
-done
-kill "$PID" 2>/dev/null
-if [ "$ok" -ne 1 ]; then
-	echo "install failed:" >&2
-	cat "$LOG" >&2
-	exit 1
-fi
-echo "installed $APP_ID"
+install_app() {
+	timeout 120 luna-send -i luna://com.webos.appInstallService/dev/install \
+		"{\"id\":\"$1\",\"ipkUrl\":\"/tmp/$1.ipk\",\"subscribe\":true}" </dev/null >"$LOG" 2>&1 &
+	PID=$!
+	ok=0
+	i=0
+	while [ $i -lt 60 ]; do
+		if grep -q '"state": *"installed"' "$LOG"; then ok=1; break; fi
+		if grep -q -E '"returnValue": *false|"state": *"install failed"' "$LOG"; then break; fi
+		sleep 2
+		i=$((i + 1))
+	done
+	kill "$PID" 2>/dev/null
+	if [ "$ok" -ne 1 ]; then
+		echo "install of $1 failed:" >&2
+		cat "$LOG" >&2
+		exit 1
+	fi
+	rm -f "/tmp/$1.ipk"
+	echo "installed $1"
+}
+luna-send -n 1 luna://com.webos.applicationManager/closeByAppId "{\"id\":\"$MENU_ID\"}" </dev/null >/dev/null
+install_app $MENU_ID
+install_app $APP_ID
 
 rm -f /var/lib/webosbrew/init.d/apply-debloat
 ln -sf "$SVCDIR/autostart.sh" /var/lib/webosbrew/init.d/50-tvhome

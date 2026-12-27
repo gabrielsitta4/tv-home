@@ -237,7 +237,6 @@ html, body {
 	z-index: 10;
 	animation: fade-in .25s var(--ease);
 }
-.overlay.menu { background: rgba(0, 0, 0, .5); align-items: flex-start; justify-content: flex-start; }
 @keyframes fade-in { from { opacity: 0; } }
 
 .dialog {
@@ -280,42 +279,3 @@ html, body {
 .btn.danger.focus { color: #ff3b30; }
 .btn .ic { width: 2.25vw; height: 2.25vw; border-radius: .55vw; position: absolute; left: 2vw; }
 .btn .chk { position: absolute; right: 2vw; width: 1.8vw; height: 1.8vw; }
-
-.overlay.menu .dialog {
-	position: absolute;
-	top: 8.2vw;
-	left: 5.6vw;
-	width: 38vw;
-	padding: 1.1vw;
-	border-radius: 2.25vw;
-	align-items: stretch;
-	text-align: left;
-	gap: .5vw;
-	transform-origin: 0 0;
-}
-.mtitle { display: flex; align-items: center; gap: .8vw; padding: .6vw 2vw .4vw; font-size: 1.55vw; font-weight: 600; color: var(--fg3); }
-.mtitle svg { width: 1.6vw; height: 1.6vw; }
-.mrow {
-	display: flex;
-	align-items: center;
-	gap: 1vw;
-	min-height: 3.9vw;
-	padding: .4vw 2vw;
-	box-sizing: border-box;
-	border-radius: 2vw;
-	font-size: 1.55vw;
-	font-weight: 500;
-	transition: background-color .2s var(--ease), color .2s var(--ease);
-}
-.mrow .name { flex: 1; display: flex; flex-direction: column; }
-.mrow .name small { font-size: 1.25vw; font-weight: 400; color: var(--fg3); }
-.mrow .val { font-weight: 400; color: var(--fg3); }
-.mrow svg { width: 1.7vw; height: 1.7vw; flex: none; }
-.mrow .nochk { width: 1.7vw; flex: none; }
-.mrow.focus { background: #fff; color: #000; }
-.mrow.focus .val, .mrow.focus .name small { color: rgba(60, 60, 67, .8); }
-.msep { height: 1px; margin: .4vw 2vw; background: rgba(84, 84, 88, .6); }
-.slide-in { animation: slide-in .25s var(--ease); }
-@keyframes slide-in { from { transform: translateX(3vw); opacity: 0; } }
-.slide-back { animation: slide-back .25s var(--ease); }
-@keyframes slide-back { from { transform: translateX(-3vw); opacity: 0; } }
