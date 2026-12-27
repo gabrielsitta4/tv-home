@@ -9,6 +9,9 @@ ELEVATE=/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/
 L=luna://com.webos.applicationManager
 FAIL_FILE=/media/developer/tvhome-bootfail
 DISABLED_FILE=/media/developer/tvhome-disabled
+HDMI_QML=/usr/palm/applications/com.webos.app.inputcommon/qml/UserInterfaceLayer/Containers/MainViewLayer/InputBanner/InputBanner.qml
+HDMI_SNAPSHOT=/mnt/lg/cmn_data/checkpoint/com.webos.app.inputcommon
+HDMI_STAGE=/media/developer/tvhome-hdmi
 MAX_FAILED_BOOTS=2
 
 mark() { echo "[$(cut -d" " -f1 /proc/uptime)] $1"; }
@@ -64,6 +67,33 @@ take_over() {
 	return 1
 }
 
+unstyle_hdmi() {
+	for m in "$HDMI_QML" "$HDMI_SNAPSHOT"; do grep -q " $m " /proc/mounts && umount "$m"; done
+	rm -rf /tmp/checkpoint/com.webos.app.inputcommon
+}
+
+style_hdmi() {
+	unstyle_hdmi
+	mkdir -p "$HDMI_STAGE/snapshot"
+	node "$SVCDIR/hdmi/patch.js" "$HDMI_QML" "$HDMI_STAGE/InputBanner.qml" "$SVCDIR/hdmi/card.js" || return 1
+	made_from=$(cat /etc/starfish-release "$HDMI_STAGE/InputBanner.qml" "$SVCDIR"/hdmi/* | md5sum)
+	if [ "$made_from" != "$(cat "$HDMI_STAGE/made-from" 2>/dev/null)" ]; then
+		rm -rf "$HDMI_STAGE/snapshot"
+		mkdir "$HDMI_STAGE/snapshot"
+		echo "$made_from" > "$HDMI_STAGE/made-from"
+	fi
+	[ ! -d "$HDMI_SNAPSHOT" ] || mount --bind "$HDMI_STAGE/snapshot" "$HDMI_SNAPSHOT" || return 1
+	mount --bind "$HDMI_STAGE/InputBanner.qml" "$HDMI_QML"
+}
+
+drop_old_hdmi() {
+	for id in $(ls2 $L/running '{}' | grep -o 'com\.webos\.app\.hdmi[0-9]' | sort -u); do
+		ls2 $L/closeByAppId "{\"id\":\"$id\"}" >/dev/null
+	done
+	sleep 1
+	pkill -f "^/usr/bin/com.webos.app.inputcommon"
+}
+
 stop_lg_home() {
 	[ -n "$(lg_home_pids)" ] || return 0
 	ls2 $L/closeByAppId "{\"id\":\"$HOME_ID\"}" >/dev/null
@@ -81,6 +111,7 @@ disable_home() {
 	touch "$DISABLED_FILE"
 	[ -f /tmp/tvhome-svc.pid ] && kill -9 "$(cat /tmp/tvhome-svc.pid)" 2>/dev/null
 	sh "$SVCDIR/lean.sh" restore
+	unstyle_hdmi
 	grep -q " $TARGET " /proc/mounts && umount "$TARGET"
 	reread_home
 	ls2 $L/setDefaultApp "{\"category\":\"home\",\"appId\":\"$HOME_ID\"}" >/dev/null
@@ -104,6 +135,7 @@ main() {
 	echo $((fails + 1)) > "$FAIL_FILE"
 	[ -x "$ELEVATE" ] && "$ELEVATE" $PKG.service >/dev/null 2>&1
 	mark elevated
+	style_hdmi && mark "hdmi card on"
 	detect_native
 	grant_home_page
 	if take_over; then
@@ -153,6 +185,7 @@ main() {
 			mark "kept $front in front"
 			;;
 	esac
+	grep -q " $HDMI_QML " /proc/mounts && drop_old_hdmi && mark "old hdmi closed"
 	[ -n "$MODE" ] && ls2 $L/closeByAppId "{\"id\":\"$PKG\"}" >/dev/null
 	sh "$SVCDIR/lean.sh" && mark "lean done"
 }

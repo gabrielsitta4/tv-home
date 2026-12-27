@@ -31,6 +31,7 @@ Needs a rooted TV with [Homebrew Channel](https://github.com/webosbrew/webos-hom
 ## Remote
 
 - OK opens the app. Keys 1 to 9 open the app in that position.
+- Hold 1 to 9 inside any app to open the app in that position of the home. This fills the TV's own Quick Access list, so the TV shows a notice when the order changes.
 - Down shows every app that is not on the home, most used first.
 - The red key opens the options of an app: show or hide it on the home, move it, set its picture mode or uninstall it.
 - Up goes to the settings and network buttons, which open the settings menu.
@@ -50,6 +51,10 @@ With [LG Input Hook](https://github.com/Simon34545/lginputhook) installed:
 
 - The Settings button of the remote opens this menu.
 - The Netflix, Prime Video, Disney+, Globoplay, ivi and LG Channels buttons do nothing while their app is not installed. Buttons you set yourself in LG Input Hook are not changed.
+
+## HDMI card
+
+When an HDMI input opens, a small card shows its name, resolution, refresh rate and HDR for 2 seconds. It replaces LG's banner, which stays for 5 seconds and can hold the remote keys meanwhile. If the firmware has a different banner, LG's stays.
 
 ## Install
 
@@ -95,6 +100,8 @@ The app order is saved in `tvhome-prefs.json`.
 
 - `service/lean.sh` stops LG services for voice, telemetry, ads and ThinQ, and turns off the ad and promotion settings. If you use any of them, edit the list before installing. `lean.sh restore` turns them back on.
 - App preloading is turned off, except for this home.
+- The HDMI card is a bind mount over one file of LG's input app and over the saved copy the TV starts that app from. LG's files stay on disk. The first HDMI input opened after an install takes about 5 seconds, while the TV saves a new copy.
+- Quick Access numbers 1 to 9 follow the home, replacing what was saved there. Uninstalling clears them.
 - When the TV wakes up it goes to the home. An input the TV opens by itself is sent back, except HDMI 3 when it has a signal, which is where the author keeps a PC (`PC_INPUT_APP` in `service/service.js`).
 
 ## If something goes wrong

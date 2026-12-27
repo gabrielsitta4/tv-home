@@ -93,7 +93,7 @@ function t(key, app) {
 	return (STRINGS[LANG][key] || STRINGS.en[key]).replace('{app}', app || '');
 }
 
-function call(method, params) {
+function request(uri, params) {
 	return new Promise(function (resolve, reject) {
 		if (typeof window.PalmServiceBridge !== 'function') { reject(new Error('no PalmServiceBridge')); return; }
 		var bridge = new window.PalmServiceBridge();
@@ -103,15 +103,35 @@ function call(method, params) {
 			done = true;
 			var data;
 			try { data = JSON.parse(msg); } catch (e) { reject(e); return; }
-			if (data.returnValue === false) reject(new Error(data.errorText || method)); else resolve(data);
+			if (data.returnValue === false) reject(new Error(data.errorText || uri)); else resolve(data);
 		};
-		bridge.call(SVC + method, JSON.stringify(params || {}));
-		setTimeout(function () { if (!done) { done = true; reject(new Error(method + ' timeout')); } }, 20000);
+		bridge.call(uri, JSON.stringify(params || {}));
+		setTimeout(function () { if (!done) { done = true; reject(new Error(uri + ' timeout')); } }, 20000);
 	});
 }
 
+function call(method, params) { return request(SVC + method, params); }
+
+function keep(key, value) {
+	var text = JSON.stringify(value);
+	if (localStorage.getItem(key) !== text) localStorage.setItem(key, text);
+}
+
+function showKept() {
+	var keptApps = localStorage.getItem('apps');
+	var keptPrefs = localStorage.getItem('prefs');
+	if (!keptApps || !keptPrefs) return;
+	prefs = JSON.parse(keptPrefs);
+	setApps(JSON.parse(keptApps));
+	focusApp(prefs.last);
+	focusRestored = true;
+	Promise.all(apps.map(sampleIconColor)).then(render);
+}
+
 function savePrefs() {
-	if (prefsLoaded) call('setPrefs', { prefs: prefs }).catch(function () {});
+	if (!prefsLoaded) return;
+	keep('prefs', prefs);
+	call('setPrefs', { prefs: prefs }).catch(function () {});
 }
 
 function isShown(id) { return prefs.shown.indexOf(id) !== -1; }
@@ -321,6 +341,8 @@ function launch(app) {
 	savePrefs();
 	leaveHome();
 	call('launch', { id: app.id }).catch(function () {
+		return request('luna://com.webos.applicationManager/launch', { id: app.id });
+	}).catch(function () {
 		returnHome();
 		showOverlay({ app: app, title: t('launchFailed', app.title), focus: 0, items: [{ label: t('close'), run: closeOverlay }] });
 	});
@@ -665,6 +687,8 @@ function refreshApps() {
 	clearTimeout(refreshRetryTimer);
 	loadPrefs().then(function () { return call('apps'); }).then(function (r) {
 		setApps(r.apps || []);
+		keep('apps', apps);
+		keep('prefs', prefs);
 		if (!focusRestored) { focusApp(prefs.last); focusRestored = true; }
 		render();
 		Promise.all(apps.map(sampleIconColor)).then(render);
@@ -703,6 +727,7 @@ loadNetwork();
 everyVisible(loadNetwork, 30000);
 loadBluetooth();
 everyVisible(loadBluetooth, BLUETOOTH_POLL_MS);
+showKept();
 refreshApps();
 loadInputs();
 everyVisible(loadInputs, INPUTS_POLL_MS);

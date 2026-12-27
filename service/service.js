@@ -18,6 +18,8 @@ const INPUTS_FILE = '/media/developer/tvhome-inputs.json';
 const HA_FILE = '/media/developer/tvhome-ha.json';
 const WEATHER_FILE = '/media/developer/tvhome-weather.json';
 const HA_PUSH_DELAY_MS = 2000;
+const QUICK_KEYS = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => 'magicNum' + n);
+const QUICK_KEYS_DELAY_MS = 10000;
 const HA_PUSH_RETRY_MS = 30000;
 const HA_PUSH_FAST_RETRIES = 10;
 const HOME_KEY_LOG = '/var/log/messages';
@@ -245,6 +247,7 @@ service.register('setPrefs', (msg) => {
 		fs.renameSync(PREFS_FILE + '.tmp', PREFS_FILE);
 		msg.respond({ returnValue: true });
 		schedulePushHome('prefs');
+		scheduleQuickKeys();
 	} catch (e) {
 		log('setPrefs: ' + e.message);
 		msg.respond({ returnValue: false, errorText: e.message });
@@ -347,6 +350,29 @@ function syncRemoteKeys() {
 		fs.writeFileSync(KEYBINDS_FILE, after);
 		log('remote keys: ' + after);
 	}).catch((e) => log('remote keys: ' + e.message));
+}
+
+function syncQuickKeys() {
+	Promise.all([
+		homeRow(),
+		luna('luna://com.webos.settingsservice/getSystemSettings', { category: 'option', keys: QUICK_KEYS })
+	]).then(([row, res]) => {
+		const changed = {};
+		QUICK_KEYS.forEach((key, i) => {
+			const saved = res.settings[key];
+			const id = row[i] ? row[i].id : '';
+			if (saved && !saved.override && saved.id !== id) changed[key] = { id: id, params: {}, override: false };
+		});
+		if (!Object.keys(changed).length) return;
+		return luna('luna://com.webos.settingsservice/setSystemSettings', { category: 'option', settings: changed })
+			.then(() => log('quick keys: ' + JSON.stringify(changed)));
+	}).catch((e) => log('quick keys: ' + e.message));
+}
+
+let quickKeysTimer = 0;
+function scheduleQuickKeys() {
+	clearTimeout(quickKeysTimer);
+	quickKeysTimer = setTimeout(syncQuickKeys, QUICK_KEYS_DELAY_MS);
 }
 
 function preloadMenu() {
@@ -684,7 +710,7 @@ function watchPower() {
 	log('watching power');
 }
 
-function homeAppsForHa() {
+function homeRow() {
 	const overrides = inputOverrides();
 	return luna('luna://com.webos.applicationManager/listLaunchPoints', {}).then((res) => {
 		const prefs = JSON.parse(fs.readFileSync(PREFS_FILE, 'utf8'));
@@ -723,7 +749,7 @@ function schedulePushHome(reason) {
 function pushHome(reason, attempt = 0) {
 	let webhook;
 	try { webhook = JSON.parse(fs.readFileSync(HA_FILE, 'utf8')).webhook; } catch (e) { return; }
-	Promise.all([homeAppsForHa(), remoteBattery()]).then(([apps, battery]) => new Promise((resolve, reject) => {
+	Promise.all([homeRow(), remoteBattery()]).then(([apps, battery]) => new Promise((resolve, reject) => {
 		const body = JSON.stringify({ apps: apps, home: takeoverActive() ? 'overlay' : 'app', mem_mb: memAvailableMb(), emmc_wear_pct: emmcWearPct(), memory_reclaims: memoryReclaims(), remote_battery: battery });
 		const req = http.request(webhook, { method: 'POST', timeout: OPEN_BOX_TIMEOUT_MS, headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
 			res.resume();
@@ -786,10 +812,11 @@ if (!fs.existsSync(AUTOSTART_LOG)) {
 	watchHomeKey();
 	watchWifi();
 	schedulePushHome('start');
-	setTimeout(() => { preloadMenu(); syncRemoteKeys(); }, MENU_PRELOAD_MS);
+	setTimeout(() => { preloadMenu(); syncRemoteKeys(); syncQuickKeys(); }, MENU_PRELOAD_MS);
 	setInterval(() => {
 		applyPreloads('timer');
 		syncRemoteKeys();
+		syncQuickKeys();
 		applyLean('timer');
 		sweepBackground('timer');
 	}, SWEEP_INTERVAL_MS);
