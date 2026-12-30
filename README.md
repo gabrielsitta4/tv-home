@@ -4,11 +4,11 @@
 [![Version](https://img.shields.io/github/v/release/gabrielsitta4/tv-home?label=version&color=54a3d8&style=for-the-badge)](https://github.com/gabrielsitta4/tv-home/releases)
 [![License](https://img.shields.io/badge/license-MIT-green?style=for-the-badge)](LICENSE)
 
-A home screen and a settings menu for rooted LG webOS TVs. They replace LG's home and quick settings, without ads or recommendations: a clock, your apps, the weather, and the picture, sound and network settings over whatever is on the screen.
+A home screen and a settings menu for rooted LG webOS TVs. They replace LG's home and quick settings, without ads or recommendations. You get a clock, your apps, the weather, and the picture, sound and network settings over whatever is on the screen.
 
 ![Home](screenshots/home.png)
 
-Needs a rooted TV with [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel). Used daily on webOS 24 (release 10.3.2) and webOS 9.2 TVs. Other versions are untested.
+Needs a rooted TV with [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel). I use it every day on webOS 24 (release 10.3.2) and webOS 9.2 TVs. I haven't tested other versions.
 
 ## Screenshots
 
@@ -42,7 +42,7 @@ The interface is in English or Portuguese, following the TV language.
 
 ## Settings menu
 
-It opens over the current app or input: change the input, brightness, picture mode, sound mode, sound output and sleep timer, or turn the screen off. "All settings" has the pages Picture, Sound, Network, Games and TV, and only shows what the TV offers for what is on the screen. LG's own settings are the last item of the TV page.
+It opens over the current app or input. There you can change the input, brightness, picture mode, sound mode, sound output and sleep timer, or turn the screen off. "All settings" has the pages Picture, Sound, Network, Games and TV, and only shows what the TV offers for what is on the screen. LG's own settings are the last item of the TV page.
 
 - Left and right change a slider. OK opens a list.
 - Back goes one step back, and the menu closes by itself after 2 minutes.
@@ -58,7 +58,7 @@ When an HDMI input opens, a small card shows its name, resolution, refresh rate 
 
 ## Install
 
-Set up SSH with your own key first: the install script turns off the Homebrew telnet server and removes the dev-mode token apps.
+Set up SSH with your own key first, because the install script turns off the Homebrew telnet server and removes the dev-mode token apps.
 
 Download the two `.ipk` files from [Releases](https://github.com/gabrielsitta4/tv-home/releases), or build them (below), then:
 
@@ -70,7 +70,7 @@ ssh root@TV_IP sh -s < scripts/tv-install.sh
 
 The script installs both packages and runs `service/autostart.sh`, which bind-mounts a copy of the launcher over `/usr/palm/applications/com.webos.app.home`, so everything that opens LG's home opens this one. LG's files stay on disk. If the TV does not take the overlay, `com.tvhome.app` becomes the Home button app instead. The script is linked in `/var/lib/webosbrew/init.d/` to run on boot.
 
-To install on several TVs, list their addresses in `~/.config/tv-home/tvs`, separated by spaces, and run `scripts/tv-deploy.sh`. It skips a TV that is showing an app; `--force` installs anyway.
+To install on several TVs, list their addresses in `~/.config/tv-home/tvs`, separated by spaces, and run `scripts/tv-deploy.sh`. It skips a TV that is showing an app, and `--force` installs anyway.
 
 ## Settings files
 
@@ -102,7 +102,7 @@ The app order is saved in `tvhome-prefs.json`.
 - App preloading is turned off, except for this home.
 - The HDMI card is a bind mount over one file of LG's input app and over the saved copy the TV starts that app from. LG's files stay on disk. The first HDMI input opened after an install takes about 5 seconds, while the TV saves a new copy.
 - Quick Access numbers 1 to 9 follow the home, replacing what was saved there. Uninstalling clears them.
-- When the TV wakes up it goes to the home. An input the TV opens by itself is sent back, except HDMI 3 when it has a signal, which is where the author keeps a PC (`PC_INPUT_APP` in `service/service.js`).
+- When the TV wakes up it goes to the home. An input the TV opens by itself is sent back, except HDMI 3 when it has a signal, which is where I keep a PC (`PC_INPUT_APP` in `service/service.js`).
 
 ## If something goes wrong
 
